@@ -1,27 +1,50 @@
-# aaptaapt
+<div align="center">
 
-One bash script that patches a list of Ubuntu hosts over SSH from macOS (or Linux).
+# 🩹 aaptaapt
 
-Applies to `aaptaapt.sh` v1.
+**One bash script that patches a list of Ubuntu hosts over SSH from macOS: update, list the missing patches per host, upgrade, verify, reboot.**
 
-## What it does
+![Bash](https://img.shields.io/badge/bash-3.2%2B-4EAA25?logo=gnubash&logoColor=white)
+![Runs on](https://img.shields.io/badge/runs%20on-macOS%20%7C%20Linux-000000?logo=apple&logoColor=white)
+![Targets](https://img.shields.io/badge/targets-Ubuntu-E95420?logo=ubuntu&logoColor=white)
+![aaptaapt](https://img.shields.io/badge/aaptaapt-v1-2EA44F)
+![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
+![Upgrade and reboot](https://img.shields.io/badge/upgrade%20%26%20reboot-typed%20yes%2Fno-yellow)
+![License](https://img.shields.io/badge/license-MIT-blue)
 
-1. Reads the hosts from `ips.txt` (same folder as the script, one per line).
-2. Connects to all hosts in parallel. A host that does not answer within 5 seconds is marked unreachable and skipped, so a dead machine never blocks the run.
-3. Always runs `apt-get update` on every reachable host.
-4. Lists the missing patches per host (package, installed version, new version, security flag).
-5. Asks whether to upgrade. Only the full word `yes` or `no` is accepted.
-6. After the upgrade it verifies every host and highlights failures per IP in red.
-7. Lists the hosts that need a reboot and asks, again strictly `yes` or `no`, whether to reboot. With more than one host you can reboot all at once or decide host by host.
-8. Waits for rebooted hosts to come back and prints a summary table.
+</div>
 
-## Requirements
+The script connects to every host in parallel, always refreshes the package lists, shows what is missing per IP, and changes nothing until the operator types the full word `yes`. After the upgrade it checks every host and marks the ones that did not install cleanly.
 
-- macOS with the stock tools (bash 3.2 and the built-in OpenSSH client). Nothing has to be installed.
-- Password login needs OpenSSH 8.4 or newer on the Mac (macOS 12 Monterey and later). On older systems the script falls back to `sshpass` if it is installed.
-- Targets: Ubuntu with `sshd`, reachable as `root` (or as another user with passwordless `sudo`, see `-u`).
+---
 
-## Usage
+## 📁 Files
+
+| File | Purpose | Runs on |
+|---|---|---|
+| `aaptaapt.sh` v1 | The tool: connect, `apt-get update`, pending list, upgrade, verification, reboot, summary | macOS or Linux workstation |
+| `ips.txt` | Host list, one IP or hostname per line; created by the script on request, not tracked by git | next to the script |
+| [`ips.txt.example`](ips.txt.example) | Example host list with documentation addresses | n/a |
+| `logs/<timestamp>/` | Full output per host: `<host>.update.log`, `<host>.upgrade.log`; not tracked by git | next to the script |
+
+## 📦 Requirements
+
+- macOS with the stock tools: bash 3.2 and the built-in OpenSSH client. Nothing has to be installed
+- Password login needs OpenSSH 8.4 or newer on the workstation (macOS 12 Monterey and later). On older systems the script uses `sshpass` if it is installed
+- Targets: Ubuntu with `sshd`, reachable as `root`, or as another user with passwordless `sudo` (see `-u`)
+- Root password login must be allowed on the target (`PermitRootLogin yes` in `sshd_config`). The Ubuntu default is `prohibit-password`, which allows keys only
+
+## 🔒 Safety model
+
+1. **Update always, upgrade never without asking.** `apt-get update` runs on every reachable host. The upgrade starts only after the operator has seen the pending list.
+2. **Typed confirmation.** Upgrade and reboot accept only the full word `yes` or `no`. Anything else repeats the question.
+3. **Dead hosts do not block.** Every connection has a 5 second timeout and all hosts are contacted in parallel. An unreachable host is reported and skipped.
+4. **Never removes packages.** The upgrade installs new versions and new dependencies (such as a new kernel) and keeps existing configuration files on conflict.
+5. **Passwords stay in memory.** They are never written to disk, to the logs or to a command line.
+6. **Host keys.** An unknown host key is stored on first contact. A changed host key is refused and the host is skipped.
+7. **Full log per host** in `logs/<timestamp>/`.
+
+## 🚀 Quick start
 
 ```bash
 chmod +x aaptaapt.sh
@@ -31,55 +54,87 @@ chmod +x aaptaapt.sh
 ./aaptaapt.sh
 ```
 
-Run only against specific hosts, ignoring `ips.txt` for this run:
+Run against specific hosts only, ignoring `ips.txt` for this run:
 
 ```bash
 ./aaptaapt.sh 192.0.2.10 192.0.2.11
 ```
 
+The steps run in this order:
+
+| Step | What it does | Asks |
+|---|---|---|
+| Hosts | Reads `ips.txt`; if it is missing or empty, asks for the addresses and offers to save them | save `yes` / `no` |
+| Connect | Contacts all hosts in parallel, tries keys first, then a password where the key is rejected | password, hidden |
+| Update | `apt-get update` on every reachable host | never, always runs |
+| Pending list | Missing patches per host: package, installed version, new version, security flag | |
+| Upgrade | `apt-get upgrade` on all hosts with pending packages, in parallel | `yes` / `no` |
+| Verify | Checks every upgraded host and highlights failures per IP in red | |
+| Reboot | Lists hosts that need a reboot; all at once or host by host | `yes` / `no` |
+| Summary | One row per host and the path to the logs | |
+
+## 🎛️ Options
+
 | Option | Meaning | Default |
-| --- | --- | --- |
-| `-u USER` | SSH user. Non-root users need passwordless sudo. | `root` |
+|---|---|---|
+| `-u USER` | SSH user; a non-root user needs passwordless sudo | `root` |
 | `-p PORT` | SSH port | `22` |
 | `-i FILE` | Private key file | ssh-agent and `~/.ssh` defaults |
-| `-P` | Skip key login, ask for a password right away | off |
+| `-P` | Skip key login and ask for a password right away | off |
 | `-f FILE` | Host list file | `ips.txt` next to the script |
 | `-t SEC` | Connect timeout per host | `5` |
 | `-j N` | Hosts handled in parallel | `20` |
-| `-w SEC` | How long to wait for rebooted hosts (`0` = do not wait) | `300` |
+| `-w SEC` | How long to wait for rebooted hosts; `0` does not wait | `300` |
 | `-h` | Help | |
 
-## Host list
+## 📋 Host list
 
-`ips.txt` holds one IP or hostname per line. Empty lines and `#` comments are ignored. See `ips.txt.example`.
+`ips.txt` holds one IP or hostname per line. Empty lines and `#` comments are ignored.
 
-- If `ips.txt` is missing or empty, the script asks for the addresses (separated by spaces or commas).
+```text
+# web servers
+192.0.2.10
+192.0.2.11
+```
+
+- If the file is missing or empty, the script asks for the addresses, separated by spaces or commas.
+- Hosts given on the command line are the only ones used in that run.
 - Any host used in a run that is not in the file yet is offered for saving. Existing entries are never duplicated.
 
-`ips.txt` and `logs/` are listed in `.gitignore` so that real addresses do not end up in the repository.
+## 🔑 Authentication
 
-## Authentication
+- **Keys first.** The ssh-agent, the default keys or the file given with `-i` are tried without any prompt. A key with a passphrase has to be loaded into the agent beforehand with `ssh-add`.
+- **Password as fallback.** Hosts that reject the key trigger one hidden password prompt, and the password is tried on all of them. If some hosts reject it, the script asks again for those only, so different passwords per host work. An empty password skips the remaining hosts.
+- **Password only.** `-P` skips the key attempt.
 
-- Keys are tried first (ssh-agent, default keys, or the file given with `-i`). A key with a passphrase has to be loaded into the agent first (`ssh-add`), because the key attempt is non-interactive.
-- Hosts that reject the key trigger one hidden password prompt. The password is tried on all of them. If some hosts reject it, the script asks again for just those, so different passwords per host work. An empty password skips the remaining hosts.
-- The password is kept in memory only. It is never written to disk, to the logs or to the command line.
-- Root password login must be allowed on the target (`PermitRootLogin yes` in `sshd_config`). The Ubuntu default is `prohibit-password`, which only allows keys.
-- Unknown host keys are accepted and stored on first contact (`StrictHostKeyChecking=accept-new`). A changed host key is refused and the host is skipped.
+## 🔎 Reading the results
 
-## How pending patches and verification work
+- **Pending list**: the packages are the `Inst` lines of `apt-get -s --with-new-pkgs upgrade`, which is exactly what the upgrade step installs. Packages that apt holds, phases or keeps back appear as a separate note and are not counted as failures.
+- **Verification**: a host is `FAILED` when any of these is true, and the packages still missing are printed under it:
+  - the connection dropped before the upgrade finished;
+  - `apt-get upgrade` ended with a non-zero exit code;
+  - `dpkg --audit` reports half-installed packages;
+  - `apt-get check` reports broken dependencies;
+  - the simulation still lists packages after the upgrade.
+- **Reboot**: needed when `/var/run/reboot-required` exists on the host. A reboot that was pending before the run is offered too. A host counts as back when its kernel boot ID has changed.
+- **Summary colours**: green is done, yellow is an open item (upgrade skipped, reboot required and not done), red is a failure or an unreachable host.
+- **Exit code**: `0` everything fine, `1` at least one host unreachable or failed, `2` usage error.
 
-- Pending list: the `Inst` lines of `apt-get -s --with-new-pkgs upgrade`, which is exactly what the upgrade step will install. Packages that apt holds back, phases or keeps back are reported as a separate note and are not counted as failures.
-- Upgrade: `apt-get -y --with-new-pkgs upgrade` (the same behaviour as `apt upgrade`: installs new dependencies such as new kernels, never removes packages). It runs non-interactively and keeps existing config files on conflict (`--force-confdef --force-confold`). It waits up to 120 seconds for a busy apt lock.
-- A host is marked FAILED when any of these is true: the connection dropped before the run finished, `apt-get upgrade` exited non-zero, `dpkg --audit` reports half-installed packages, `apt-get check` reports broken dependencies, or the simulation still lists packages afterwards. The packages that are still missing are printed under the host.
-- Reboot need: presence of `/var/run/reboot-required` on the host. A reboot that was already pending before the run is offered too.
-- Reboot confirmation: a host counts as back when its kernel boot ID has changed.
+## ⚠️ Known limitations (v1)
 
-## Output
-
-- Full per-host output is stored in `logs/<timestamp>/<host>.update.log` and `<host>.upgrade.log`.
-- Exit code `0`: everything fine. `1`: at least one host was unreachable or failed. `2`: usage error.
-
-## Limits
-
-- Service restarts after an upgrade follow each host's own `needrestart` configuration.
 - All hosts share one user, port and key file per run.
+- Service restarts after an upgrade follow each host's own `needrestart` configuration.
+- The upgrade waits up to 120 seconds for a busy apt lock, then fails on that host.
+- Tested against a stand-in SSH layer and real apt on Ubuntu 24.04; not yet verified against a real SSH server or on macOS bash 3.2.
+
+## 🧹 Hygiene
+
+No hostnames, addresses, account names or organisation identifiers are embedded. Example values use the documentation range `192.0.2.0/24`. `ips.txt` and `logs/` contain the real addresses of the environment the script was run in; both are listed in `.gitignore` and stay out of the repository.
+
+## 🏷️ Version
+
+aaptaapt v1, README v2, 2026-12-04. The script passes `bash -n`. Version history is kept at the top of the script.
+
+## 📄 License
+
+MIT, see [`LICENSE`](LICENSE).
